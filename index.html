@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiosk Task Manager</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  :root{
+    --bg:#0f1720; --panel:#17212b; --panel2:#1e2b38; --line:#2a3947;
+    --amber:#f5a623; --amber-dim:#7a5a1c;
+    --red:#ff5c5c; --yellow:#f5c542; --green:#3ddc84;
+    --text:#e8edf2; --text-dim:#8aa0b3;
+    --font: 'Segoe UI', Roboto, Arial, sans-serif;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--bg); color:var(--text); font-family:var(--font); height:100vh; overflow:hidden;}
+
+  /* ---------- SCAN SCREEN ---------- */
+  #scanScreen{
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    height:100vh; text-align:center; padding:24px;
+  }
+  #scanScreen h1{font-size:2.4rem; letter-spacing:1px; margin-bottom:8px;}
+  #scanScreen p{color:var(--text-dim); font-size:1.1rem; margin-bottom:28px;}
+  #qrReader{
+    width:min(420px, 80vw); border:3px solid var(--amber); border-radius:16px;
+    overflow:hidden; box-shadow:0 0 40px rgba(245,166,35,.15);
+  }
+  #scanStatus{margin-top:20px; font-size:1rem; color:var(--amber); min-height:24px;}
+
+  /* ---------- DASHBOARD ---------- */
+  #dashboard{display:none; height:100vh; flex-direction:column; padding:28px 36px;}
+  #topBar{display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;}
+  #topBar .who h2{font-size:1.8rem;}
+  #topBar .who p{color:var(--text-dim); font-size:1rem; margin-top:2px;}
+  #logoutBtn{
+    background:var(--panel2); border:1px solid var(--line); color:var(--text);
+    padding:10px 20px; border-radius:10px; cursor:pointer; font-size:.95rem;
+  }
+  #countdown{color:var(--text-dim); font-size:.85rem; margin-top:4px;}
+
+  #columns{display:grid; grid-template-columns:repeat(3,1fr); gap:18px; flex:1; overflow:hidden;}
+  .col{background:var(--panel); border-radius:14px; padding:16px; display:flex; flex-direction:column; overflow:hidden;}
+  .col h3{font-size:1.05rem; margin-bottom:12px; display:flex; align-items:center; gap:8px;}
+  .col .list{overflow-y:auto; flex:1;}
+  .dot{width:10px; height:10px; border-radius:50%; display:inline-block;}
+  .dot.red{background:var(--red);} .dot.yellow{background:var(--yellow);} .dot.green{background:var(--green);}
+
+  .card{
+    background:var(--panel2); border:1px solid var(--line); border-radius:10px;
+    padding:12px; margin-bottom:10px;
+  }
+  .card .taskName{font-weight:600; font-size:1rem; margin-bottom:4px;}
+  .card .deadline{color:var(--text-dim); font-size:.82rem; margin-bottom:8px;}
+  .card .ket{color:var(--text-dim); font-size:.82rem; margin-bottom:8px;}
+  .badge{
+    display:inline-block; font-size:.78rem; padding:3px 10px; border-radius:20px; margin-bottom:8px;
+  }
+  .badge.overdue{background:rgba(255,92,92,.15); color:var(--red);}
+  .badge.today{background:rgba(245,197,66,.15); color:var(--yellow);}
+  .badge.done{background:rgba(61,220,132,.15); color:var(--green); font-weight:700;}
+
+  .rowActions{display:flex; gap:8px; flex-wrap:wrap; align-items:center;}
+  select.statusSelect{
+    background:var(--bg); color:var(--text); border:1px solid var(--line);
+    border-radius:8px; padding:6px 8px; font-size:.82rem;
+  }
+  .statusText{font-weight:700; font-size:.85rem;}
+  .statusText.selesai{color:var(--green);}
+  .statusText.progress{color:var(--yellow);}
+  .statusText.belum{color:var(--text-dim);}
+
+  .fileBtn, .fileList a{
+    font-size:.78rem; color:var(--amber); text-decoration:none; cursor:pointer;
+  }
+  .fileList{margin-top:6px; display:flex; flex-direction:column; gap:2px;}
+  input[type=file]{display:none;}
+
+  .empty{color:var(--text-dim); font-size:.85rem; text-align:center; padding:20px 0;}
+
+  #addTaskBtn{
+    background:var(--amber); border:none; color:#1a1206;
+    padding:10px 18px; border-radius:10px; cursor:pointer; font-size:.95rem; font-weight:700;
+  }
+
+  #addTaskOverlay{
+    position:fixed; inset:0; background:rgba(0,0,0,.6);
+    display:flex; align-items:center; justify-content:center; z-index:50;
+  }
+  #addTaskModal{
+    background:var(--panel); border:1px solid var(--line); border-radius:16px;
+    padding:26px; width:min(420px, 90vw); display:flex; flex-direction:column; gap:6px;
+  }
+  #addTaskModal h3{margin-bottom:10px;}
+  #addTaskModal label{font-size:.85rem; color:var(--text-dim); margin-top:8px;}
+  #addTaskModal input, #addTaskModal textarea{
+    background:var(--bg); border:1px solid var(--line); color:var(--text);
+    border-radius:8px; padding:9px 10px; font-size:.95rem; font-family:var(--font);
+  }
+  #addTaskError{color:var(--red); font-size:.82rem; min-height:18px;}
+  .modalActions{display:flex; justify-content:flex-end; gap:10px; margin-top:14px;}
+  .modalActions button{padding:9px 18px; border-radius:8px; cursor:pointer; border:none; font-size:.9rem;}
+  #cancelAddTask{background:var(--panel2); color:var(--text); border:1px solid var(--line);}
+  #submitAddTask{background:var(--green); color:#0a2013; font-weight:700;}
+</style>
+</head>
+<body>
+
+  <!-- ===== LAYAR SCAN ===== -->
+  <div id="scanScreen">
+    <h1>Kiosk Task Manager</h1>
+    <p>Arahkan QR Code ID Card ke kamera</p>
+    <div id="qrReader"></div>
+    <div id="scanStatus">Menunggu QR Code...</div>
+  </div>
+
+  <!-- ===== DASHBOARD ===== -->
+  <div id="dashboard">
+    <div id="topBar">
+      <div class="who">
+        <h2 id="empName">-</h2>
+        <p id="empJabatan">-</p>
+      </div>
+      <div style="text-align:right">
+        <button id="addTaskBtn" style="margin-right:8px;">+ Tambah Tugas</button>
+        <button id="logoutBtn">Selesai / Ganti Karyawan</button>
+        <div id="countdown"></div>
+      </div>
+    </div>
+
+    <div id="columns">
+      <div class="col">
+        <h3><span class="dot yellow"></span> Hari Ini</h3>
+        <div class="list" id="listToday"></div>
+      </div>
+      <div class="col">
+        <h3>7 Hari ke Depan</h3>
+        <div class="list" id="listUpcoming"></div>
+      </div>
+      <div class="col">
+        <h3><span class="dot red"></span> Terlewat (Overdue)</h3>
+        <div class="list" id="listOverdue"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== MODAL TAMBAH TUGAS ===== -->
+  <div id="addTaskOverlay" style="display:none;">
+    <div id="addTaskModal">
+      <h3>Tambah Tugas Baru</h3>
+      <label>Nama Tugas</label>
+      <input type="text" id="inpNamaTugas" placeholder="misal: Cek stok gudang">
+      <label>Deadline</label>
+      <input type="date" id="inpDeadline">
+      <label>Keterangan (opsional)</label>
+      <textarea id="inpKeterangan" rows="2"></textarea>
+      <div id="addTaskError"></div>
+      <div class="modalActions">
+        <button id="cancelAddTask">Batal</button>
+        <button id="submitAddTask">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+// =====================================================================
+// GANTI INI dengan URL deployment Apps Script kamu (Deploy > Manage deployments)
+// Contoh: https://script.google.com/macros/s/AKfycby.../exec
+// =====================================================================
+const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbyFdUv3YEfkgIsMkvrctFjpfMSMzpgyVAWXcB6UQ9rFHP6QTfrERv9FI46wvQOiYe_C/exec';
+
+let CURRENT_EMP = null;
+let inactivityTimer = null;
+let countdownTimer = null;
+let INACTIVITY_SECONDS = 15;
+
+// ---------- HELPER FETCH KE APPS SCRIPT ----------
+function apiGet(action, params) {
+  const qs = new URLSearchParams({ action, ...params }).toString();
+  return fetch(WEBAPP_URL + '?' + qs).then(r => r.json());
+}
+
+function apiPost(payload) {
+  // Content-Type text/plain sengaja dipakai supaya browser TIDAK kirim preflight OPTIONS
+  // (Apps Script web app tidak melayani OPTIONS, jadi harus request "simple" saja).
+  return fetch(WEBAPP_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload)
+  }).then(r => r.json());
+}
+
+apiGet('getConfig', {}).then(cfg => {
+  INACTIVITY_SECONDS = cfg.inactivitySeconds || 15;
+}).catch(() => {});
+
+// ---------- SCAN QR (auto-detect, tanpa klik tombol) ----------
+const qrRegion = new Html5Qrcode("qrReader");
+let scanningLocked = false;
+
+function startScanner() {
+  scanningLocked = false;
+  document.getElementById('scanStatus').textContent = 'Menunggu QR Code...';
+  qrRegion.start(
+    { facingMode: "environment" },
+    { fps: 12, qrbox: { width: 250, height: 250 } },
+    onScanSuccess,
+    () => {} // error per-frame diabaikan, ini normal saat belum ada QR di frame
+  ).catch(err => {
+    document.getElementById('scanStatus').textContent = 'Kamera tidak dapat diakses: ' + err;
+  });
+}
+
+function onScanSuccess(decodedText) {
+  if (scanningLocked) return; // cegah scan berkali-kali dalam 1 sesi
+  scanningLocked = true;
+  document.getElementById('scanStatus').textContent = 'Mencocokkan data...';
+
+  apiGet('getEmployeeByQR', { qrData: decodedText })
+    .then(res => {
+      if (!res.found) {
+        document.getElementById('scanStatus').textContent = 'QR tidak dikenali. Coba lagi.';
+        setTimeout(() => { scanningLocked = false; }, 1500);
+        return;
+      }
+      qrRegion.stop().catch(()=>{});
+      showDashboard(res);
+    })
+    .catch(err => {
+      document.getElementById('scanStatus').textContent = 'Gagal: ' + err.message;
+      scanningLocked = false;
+    });
+}
+
+// ---------- DASHBOARD ----------
+function showDashboard(emp) {
+  CURRENT_EMP = emp;
+  document.getElementById('scanScreen').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'flex';
+  document.getElementById('empName').textContent = emp.nama;
+  document.getElementById('empJabatan').textContent = emp.jabatan;
+  loadTasks();
+  resetInactivityTimer();
+}
+
+function loadTasks() {
+  apiGet('getDashboardData', { employeeId: CURRENT_EMP.id })
+    .then(renderTasks)
+    .catch(err => alert('Gagal memuat tugas: ' + err.message));
+}
+
+function renderTasks(data) {
+  renderColumn('listToday', data.today, 'today');
+  renderColumn('listUpcoming', data.upcoming, null);
+  renderColumn('listOverdue', data.overdue, 'overdue');
+}
+
+function renderColumn(elId, items, badgeType) {
+  const el = document.getElementById(elId);
+  el.innerHTML = '';
+  if (!items.length) {
+    el.innerHTML = '<div class="empty">Tidak ada tugas</div>';
+    return;
+  }
+  items.forEach(item => el.appendChild(buildCard(item, badgeType)));
+}
+
+function buildCard(item, badgeType) {
+  const div = document.createElement('div');
+  div.className = 'card';
+
+  let badgeHtml = '';
+  if (badgeType === 'overdue') badgeHtml = '<span class="badge overdue">Terlewat</span>';
+  if (badgeType === 'today') badgeHtml = '<span class="badge today">Hari Ini</span>';
+  if (item.status === 'Selesai') badgeHtml += '<span class="badge done">Selesai</span>';
+
+  const filesHtml = item.files.map(f =>
+    `<a href="${f.url}" target="_blank">📎 ${f.name}</a>`
+  ).join('');
+
+  div.innerHTML = `
+    ${badgeHtml}
+    <div class="taskName">${escapeHtml(item.namaTugas)}</div>
+    <div class="deadline">Deadline: ${item.deadline}</div>
+    ${item.keterangan ? `<div class="ket">${escapeHtml(item.keterangan)}</div>` : ''}
+    <div class="rowActions">
+      <select class="statusSelect" data-taskid="${item.taskId}">
+        <option value="Belum Dikerjakan" ${item.status==='Belum Dikerjakan'?'selected':''}>Belum Dikerjakan</option>
+        <option value="On Progress" ${item.status==='On Progress'?'selected':''}>On Progress</option>
+        <option value="Selesai" ${item.status==='Selesai'?'selected':''}>Selesai</option>
+      </select>
+      <label class="fileBtn">📷 Upload Bukti
+        <input type="file" accept="image/*,.pdf" data-taskid="${item.taskId}" class="fileInput">
+      </label>
+    </div>
+    <div class="fileList">${filesHtml}</div>
+  `;
+
+  div.querySelector('.statusSelect').addEventListener('change', e => {
+    resetInactivityTimer();
+    updateStatus(item.taskId, e.target.value);
+  });
+  div.querySelector('.fileInput').addEventListener('change', e => {
+    resetInactivityTimer();
+    handleFileUpload(item.taskId, e.target.files[0]);
+  });
+
+  return div;
+}
+
+function updateStatus(taskId, newStatus) {
+  apiPost({ action: 'updateTaskStatus', taskId, employeeId: CURRENT_EMP.id, newStatus })
+    .then(res => {
+      if (res.success) loadTasks();
+      else alert(res.message);
+    });
+}
+
+function handleFileUpload(taskId, file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function() {
+    const base64 = reader.result.split(',')[1];
+    apiPost({
+      action: 'uploadTaskFile', taskId, employeeId: CURRENT_EMP.id,
+      base64Data: base64, fileName: file.name, mimeType: file.type
+    })
+      .then(res => {
+        if (res.success) loadTasks();
+        else alert(res.message);
+      })
+      .catch(err => alert('Upload gagal: ' + err.message));
+  };
+  reader.readAsDataURL(file);
+}
+
+function escapeHtml(str) {
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+// ---------- AUTO-RESET / AUTO-LOGOUT ----------
+function resetInactivityTimer() {
+  clearTimeout(inactivityTimer);
+  clearInterval(countdownTimer);
+  let remaining = INACTIVITY_SECONDS;
+  updateCountdown(remaining);
+  countdownTimer = setInterval(() => {
+    remaining--;
+    updateCountdown(remaining);
+    if (remaining <= 0) clearInterval(countdownTimer);
+  }, 1000);
+  inactivityTimer = setTimeout(logoutToScan, INACTIVITY_SECONDS * 1000);
+}
+
+function updateCountdown(sec) {
+  document.getElementById('countdown').textContent = 'Auto-reset dalam ' + sec + ' detik';
+}
+
+function logoutToScan() {
+  CURRENT_EMP = null;
+  document.getElementById('dashboard').style.display = 'none';
+  document.getElementById('scanScreen').style.display = 'flex';
+  document.getElementById('listToday').innerHTML = '';
+  document.getElementById('listUpcoming').innerHTML = '';
+  document.getElementById('listOverdue').innerHTML = '';
+  startScanner();
+}
+
+document.getElementById('logoutBtn').addEventListener('click', () => {
+  clearTimeout(inactivityTimer);
+  clearInterval(countdownTimer);
+  logoutToScan();
+});
+
+// ---------- TAMBAH TUGAS OLEH KARYAWAN ----------
+document.getElementById('addTaskBtn').addEventListener('click', () => {
+  resetInactivityTimer();
+  document.getElementById('inpNamaTugas').value = '';
+  document.getElementById('inpDeadline').value = '';
+  document.getElementById('inpKeterangan').value = '';
+  document.getElementById('addTaskError').textContent = '';
+  document.getElementById('addTaskOverlay').style.display = 'flex';
+});
+
+document.getElementById('cancelAddTask').addEventListener('click', () => {
+  resetInactivityTimer();
+  document.getElementById('addTaskOverlay').style.display = 'none';
+});
+
+document.getElementById('submitAddTask').addEventListener('click', () => {
+  resetInactivityTimer();
+  const nama = document.getElementById('inpNamaTugas').value.trim();
+  const deadline = document.getElementById('inpDeadline').value;
+  const keterangan = document.getElementById('inpKeterangan').value.trim();
+  const errEl = document.getElementById('addTaskError');
+
+  if (!nama || !deadline) {
+    errEl.textContent = 'Nama tugas & deadline wajib diisi.';
+    return;
+  }
+  errEl.textContent = 'Menyimpan...';
+
+  apiPost({ action: 'addTaskByEmployee', employeeId: CURRENT_EMP.id, namaTugas: nama, deadline, keterangan })
+    .then(res => {
+      if (res.success) {
+        document.getElementById('addTaskOverlay').style.display = 'none';
+        loadTasks();
+      } else {
+        errEl.textContent = res.message;
+      }
+    })
+    .catch(err => { errEl.textContent = 'Gagal: ' + err.message; });
+});
+
+// reset timer tiap ada interaksi layar (touch kiosk)
+['click','touchstart'].forEach(evt =>
+  document.getElementById('dashboard').addEventListener(evt, resetInactivityTimer)
+);
+
+startScanner();
+</script>
+</body>
+</html>
